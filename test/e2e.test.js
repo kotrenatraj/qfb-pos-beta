@@ -4,9 +4,16 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const { JSDOM, VirtualConsole } = require('jsdom'); const { jsPDF } = require('jspdf'); const XLSX = require('xlsx');
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qfbe-')), PORT = 3900 + Math.floor(Math.random() * 90), BASE = 'http://127.0.0.1:' + PORT;
 let proc, fails = 0; const WAP = PORT + 1000, waGot = []; const http = require('http');
-const mock = http.createServer((q, r) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { waGot.push({ url: q.url, body: b ? JSON.parse(b) : null }); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ ok: true })); }); }); mock.listen(WAP); const sleep = ms => new Promise(r => setTimeout(r, ms));
+const mock = http.createServer((q, r) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { waGot.push({ url: q.url, body: b ? JSON.parse(b) : null }); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ ok: true })); }); }); mock.listen(WAP);
+const mails = []; const smtpMock = require('net').createServer(c => { let st = 0, data = false, msgbuf = '', cur = { cmds: [] }; c.write('220 mock ESMTP\r\n');
+  c.on('data', d => { const str = d.toString();
+    if (data) { msgbuf += str; if (/\r\n\.\r\n$/.test(msgbuf)) { data = false; cur.msg = msgbuf; mails.push(cur); c.write('250 queued\r\n'); } return; }
+    str.split('\r\n').filter(Boolean).forEach(l => { cur.cmds.push(l);
+      if (/^EHLO/.test(l)) c.write('250-mock\r\n250 AUTH LOGIN\r\n'); else if (l === 'AUTH LOGIN') c.write('334 VXNlcm5hbWU6\r\n'); else if (st === 0 && !/^(MAIL|RCPT|DATA|QUIT)/.test(l)) { st = 1; c.write('334 UGFzc3dvcmQ6\r\n'); } else if (st === 1 && !/^(MAIL|RCPT|DATA|QUIT)/.test(l)) { st = 2; cur.pass = Buffer.from(l, 'base64').toString(); c.write('235 ok\r\n'); }
+      else if (/^MAIL/.test(l) || /^RCPT/.test(l)) c.write('250 ok\r\n'); else if (l === 'DATA') { data = true; c.write('354 go\r\n'); } else if (l === 'QUIT') { c.write('221 bye\r\n'); c.end(); } }); }); });
+smtpMock.listen(WAP + 1); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) fails++; };
-const start = () => new Promise((res, rej) => { proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: Object.assign({}, process.env, { PORT, QFB_PASSWORD: 'pw123', TG_TOKEN: 'tok', TG_CHAT: '777', TG_API_BASE: 'http://127.0.0.1:' + WAP, CMB_KEY: 'k1', CMB_API_BASE: 'http://127.0.0.1:' + WAP, DATA_DIR: DIR, HOST: '127.0.0.1' }) }); proc.stdout.on('data', d => /listening/.test(d) && res()); proc.stderr.on('data', d => process.stderr.write(d)); });
+const start = () => new Promise((res, rej) => { proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: Object.assign({}, process.env, { PORT, QFB_PASSWORD: 'pw123', SMTP_USER: 'alerts@gmail.com', SMTP_PASS: 'abcd efgh ijkl mnop', SMTP_HOST: '127.0.0.1', SMTP_PORT: WAP + 1, SMTP_SECURE: '0', TG_TOKEN: 'tok', TG_CHAT: '777', TG_API_BASE: 'http://127.0.0.1:' + WAP, CMB_KEY: 'k1', CMB_API_BASE: 'http://127.0.0.1:' + WAP, DATA_DIR: DIR, HOST: '127.0.0.1' }) }); proc.stdout.on('data', d => /listening/.test(d) && res()); proc.stderr.on('data', d => process.stderr.write(d)); });
 const stop = () => new Promise(r => { proc.removeAllListeners('exit'); proc.on('exit', r); proc.kill('SIGTERM'); });
 
 async function device(name, pollMs) {
@@ -48,7 +55,7 @@ const api = async (p, o = {}) => { const r = await fetch(BASE + p, Object.assign
   ok([A, B].every(x => x.tiles().length === 8 && x.$('gate').className === ''), 'after sign-in both devices load the shared menu (8 items)');
   ok(/Shared data/.test(A.$('srvStat').textContent), 'status shows "Shared data"');
 
-  await api('/api/settings', { method: 'PATCH', headers: { 'x-qfb': '1', cookie: global.CK, 'content-type': 'application/json' }, body: JSON.stringify({ patch: { alertPhone: '98765 43210' } }) });
+  await api('/api/settings', { method: 'PATCH', headers: { 'x-qfb': '1', cookie: global.CK, 'content-type': 'application/json' }, body: JSON.stringify({ patch: { alertPhone: '98765 43210', email: 'hotel@example.com' } }) });
   ok(await B.until(() => B.S().settings.alertPhone === '98765 43210'), 'alert number set in Settings reaches the devices');
   // menu added on A shows on B and C
   A.$('mName').value = 'Lassi'; A.$('mPrice').value = '45'; A.click(A.d.querySelector('[data-act=saveitem]'));
@@ -79,6 +86,10 @@ const api = async (p, o = {}) => { const r = await fetch(BASE + p, Object.assign
   await sleep(300); const tg = waGot.find(x => /^\/bottok\/sendMessage/.test(x.url)), cm = waGot.find(x => /^\/whatsapp\.php/.test(x.url));
   ok(waGot.length === 2 && !!tg && !!cm, 'both free channels (Telegram and CallMeBot WhatsApp) were called once');
   ok(tg.body.chat_id === '777' && /BILL CHANGE ALERT/.test(tg.body.text) && /Added extra/.test(tg.body.text), 'Telegram message has the alert text and reason');
+  ok(await sleep(200) || mails.length === 1, 'an email was sent through the SMTP server');
+  const ml = mails[0]; const subj = Buffer.from((ml.msg.match(/Subject: =\?UTF-8\?B\?([^?]+)\?=/) || [])[1] || '', 'base64').toString(); const bodyTxt = Buffer.from(ml.msg.split('\r\n\r\n')[1].replace(/\r\n/g, '').replace(/\r\n\.\r\n$/, ''), 'base64').toString();
+  ok(ml.cmds.some(c => c === 'RCPT TO:<hotel@example.com>') && ml.cmds.some(c => c === 'MAIL FROM:<alerts@gmail.com>') && ml.pass === 'abcdefghijklmnop', 'email goes to the hotel contact email from Settings, from the Gmail account (app password spaces removed)');
+  ok(/BILL CHANGE ALERT/.test(subj + bodyTxt) && /Added extra/.test(bodyTxt), 'email subject/body carry the alert and the reason');
   const cu = new URL('http://x' + cm.url); ok(cu.searchParams.get('phone') === '+919876543210' && cu.searchParams.get('apikey') === 'k1' && /BILL CHANGE ALERT/.test(cu.searchParams.get('text')), 'WhatsApp (CallMeBot) request goes to the Alert number with the key and the text');
   ok(await A.until(() => { const h = A.S().invoices.find(i => i.customer.name === 'Acme Corp').history; return h[0].notified && /^Auto \(/.test(h[0].via); }), 'the change is marked as notified on every device');
   B.click(B.d.querySelector('[data-act=notifyclose]'));
@@ -122,6 +133,6 @@ const api = async (p, o = {}) => { const r = await fetch(BASE + p, Object.assign
   st = await api('/api/state'); ok(st.invoices.map(i => i.no).sort().join() === 'INV-0001,INV-0002,INV-0003,INV-0004', 'numbering continues without duplicates (INV-0004)');
 
   const errs = [A, B, C].flatMap(x => x.errors); ok(errs.length === 0, 'no JavaScript errors on any device' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
-  mock.close(); await stop(); fs.rmSync(DIR, { recursive: true, force: true });
+  mock.close(); smtpMock.close(); await stop(); fs.rmSync(DIR, { recursive: true, force: true });
   console.log(fails ? '\n' + fails + ' CHECK(S) FAILED' : '\nALL END-TO-END CHECKS PASSED'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); try { proc.kill(); } catch (x) {} process.exit(1); });

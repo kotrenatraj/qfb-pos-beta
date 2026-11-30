@@ -160,7 +160,44 @@ const TG_TOKEN = process.env.TG_TOKEN || '', TG_CHAT = process.env.TG_CHAT || ''
 const CMB_KEY = process.env.CMB_KEY || '', CMB_PHONE = process.env.CMB_PHONE || '';
 const TG_API = process.env.TG_API_BASE || 'https://api.telegram.org', CMB_API = process.env.CMB_API_BASE || 'https://api.callmebot.com';
 function waNumber(p) { let d = String(p || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '0') d = d.slice(1); if (d.length === 10) d = '91' + d; return d.length >= 11 ? d : ''; }
-function alertChannels() { const c = []; if (TG_TOKEN && TG_CHAT) c.push('telegram'); if (CMB_KEY) c.push('whatsapp'); return c; }
+const SMTP_USER = process.env.SMTP_USER || '', SMTP_PASS = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com', SMTP_PORT = +(process.env.SMTP_PORT || 465), SMTP_SECURE = process.env.SMTP_SECURE !== '0';
+const MAIL_FROM = process.env.MAIL_FROM || SMTP_USER, MAIL_TO = process.env.MAIL_TO || '';
+function alertChannels() { const c = []; if (SMTP_USER && SMTP_PASS) c.push('email'); if (TG_TOKEN && TG_CHAT) c.push('telegram'); if (CMB_KEY) c.push('whatsapp'); return c; }
+/* minimal SMTP client (implicit TLS on 465, AUTH LOGIN): no dependencies */
+function smtpSend(from, to, subject, text) {
+  const tls = require('tls'), net = require('net');
+  return new Promise((resolve, reject) => {
+    const loop = ['127.0.0.1', 'localhost', '::1'].includes(SMTP_HOST);
+    if (!SMTP_SECURE && !loop) return reject(new Error('plain SMTP is only allowed for localhost'));
+    const sock = SMTP_SECURE ? tls.connect({ host: SMTP_HOST, port: SMTP_PORT, servername: SMTP_HOST }) : net.connect({ host: SMTP_HOST, port: SMTP_PORT });
+    const b64 = x => Buffer.from(x, 'utf8').toString('base64');
+    const body = text.replace(/\r?\n/g, '\r\n');
+    const msg = ['From: ' + from, 'To: ' + to, 'Subject: =?UTF-8?B?' + b64(subject) + '?=', 'Date: ' + new Date().toUTCString(), 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', (b64(body).match(/.{1,76}/g) || []).join('\r\n')].join('\r\n');
+    const steps = [null, 'EHLO qfb-pos', 'AUTH LOGIN', b64(SMTP_USER), b64(SMTP_PASS), 'MAIL FROM:<' + from + '>', 'RCPT TO:<' + to + '>', 'DATA', msg + '\r\n.', 'QUIT'];
+    const want = [220, 250, 334, 334, 235, 250, 250, 354, 250, 221];
+    let i = 0, buf = '', done = false;
+    const fail = e => { if (!done) { done = true; sock.destroy(); reject(e); } };
+    const timer = setTimeout(() => fail(new Error('email server did not answer in time')), 20000);
+    sock.setEncoding('utf8'); sock.on('error', e => fail(new Error('could not reach the email server (' + e.code + ')')));
+    sock.on('data', d => {
+      buf += d; let m;
+      while ((m = buf.match(/^(\d{3})([ -])[^\r\n]*\r?\n/))) {
+        buf = buf.slice(m[0].length); if (m[2] === '-') continue;
+        const code = +m[1];
+        if (code !== want[i]) return fail(new Error(i === 4 ? 'Gmail refused the sign-in (check the app password)' : 'email server replied ' + code));
+        i++; if (i >= steps.length) { done = true; clearTimeout(timer); sock.end(); return resolve(); }
+        sock.write(steps[i] + '\r\n');
+      }
+    });
+  });
+}
+async function sendEmail(text) {
+  const to = (MAIL_TO || (db.settings.email || '')).trim();
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(to)) throw new Error('no valid hotel contact email in Settings');
+  const first = text.split(/\r?\n/).find(l => l.trim()) || 'Bill alert';
+  await smtpSend(MAIL_FROM, to, first.slice(0, 120), text);
+}
 async function sendTelegram(text) {
   const r = await fetch(TG_API + '/bot' + TG_TOKEN + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: TG_CHAT, text: text.slice(0, 3500) }), signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error('Telegram refused the message (' + r.status + ')');
@@ -173,7 +210,7 @@ async function sendCallMeBot(text) {
   if (!r.ok || /error/i.test(t)) throw new Error('CallMeBot refused the message');
 }
 async function sendAlerts(text) {
-  const jobs = []; if (alertChannels().includes('telegram')) jobs.push(['Telegram', sendTelegram]); if (alertChannels().includes('whatsapp')) jobs.push(['WhatsApp', sendCallMeBot]);
+  const jobs = []; if (alertChannels().includes('email')) jobs.push(['Email', sendEmail]); if (alertChannels().includes('telegram')) jobs.push(['Telegram', sendTelegram]); if (alertChannels().includes('whatsapp')) jobs.push(['WhatsApp', sendCallMeBot]);
   const sent = [], failed = [];
   await Promise.all(jobs.map(async ([n, f]) => { try { await f(text); sent.push(n); } catch (e) { failed.push(n + ': ' + e.message); } }));
   return { sent, failed };

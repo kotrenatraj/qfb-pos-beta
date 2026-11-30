@@ -43,6 +43,14 @@ On Oracle Cloud also open the ports in the VCN security list, not just the OS fi
 A browser cannot send WhatsApp silently, and Meta's official WhatsApp API is paid, so the server can send alerts through
 two free channels. Set up one or both in `/etc/qfb-pos.env`, then `sudo systemctl restart qfb-pos`.
 
+**Email through Gmail (free, easiest)**
+Sends the alert to the **hotel contact email saved in Settings**.
+1. Use a Gmail account for sending (a separate one such as `yourhotel.alerts@gmail.com` is best).
+2. Turn on 2-Step Verification: Google Account → Security → 2-Step Verification.
+3. Create an App Password: Google Account → Security → App passwords → name it "QFB POS" → copy the 16 letters.
+4. In `/etc/qfb-pos.env` set `SMTP_USER=that-gmail-address` and `SMTP_PASS=the16letters`, then restart the service.
+Alerts may land in Spam the first time: mark "Not spam". Gmail allows about 500 emails a day, far more than needed.
+
 **A. Telegram bot (free, official, most reliable)**
 1. In Telegram, open **@BotFather**, send `/newbot`, follow the prompts, and copy the token. Set `TG_TOKEN=`.
 2. Open your new bot and press Start (send it any message). The owner does this from the phone that should get alerts.
