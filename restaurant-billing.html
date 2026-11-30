@@ -524,7 +524,7 @@ function layoutInvoice(doc,inv,W){
     doc.text(String(l),m,y);doc.text(String(r),W-m,y,{align:'right'});
   }
   function rule(){y+=1.2;doc.setLineWidth(0.15);doc.line(m,y,W-m,y);y+=0.8;}
-  if(s.logo){var L=W<65?15:(W<100?19:24);try{doc.addImage(s.logo,'PNG',W/2-L/2,y+1,L,L);}catch(e){}y+=L+2;}
+  if(s.logo){var L=W<65?15:(W<100?19:24);try{doc.addImage(s.logo,imgFmt(s.logo),W/2-L/2,y+1,L,L);}catch(e){imgFail('The logo',e);}y+=L+2;}
   text(co.company||'Restaurant',fs+3,true,'c');
   if(co.address)text(co.address,fs-1,false,'c');
   var hp=s.phone||co.phone,contact=[hp?'Ph: '+hp:'',co.email||''].filter(Boolean).join('   ');
@@ -567,7 +567,7 @@ function layoutInvoice(doc,inv,W){
   text('Total Amount:- Rupees '+inWords(inv.total)+' Only',fs-1,true);
   y+=2;
   var bs=W<100?16:26,sy=y;
-  if(s.seal){try{doc.addImage(s.seal,'PNG',m,sy,bs,bs);y=sy+bs+1;}catch(e){}}
+  if(s.seal){try{doc.addImage(s.seal,imgFmt(s.seal),m,sy,bs,bs);y=sy+bs+1;}catch(e){imgFail('The company seal',e);}}
   y+=1;text('Thank you! Visit again.',fs,false,'c');
   text('This is a computer generated invoice.',fs-2,false,'c');
   return y+m;
@@ -604,7 +604,7 @@ function buildSummaryPdf(g,r,sno,sdate){
   /* company header: printed at the top of EVERY page */
   function top(first){
     var ls=first?24:14;
-    if(s.logo){try{doc.addImage(s.logo,'PNG',W/2-ls/2,y-6,ls,ls);}catch(e){}y+=ls+4;}
+    if(s.logo){try{doc.addImage(s.logo,imgFmt(s.logo),W/2-ls/2,y-6,ls,ls);}catch(e){imgFail('The logo',e);}y+=ls+4;}
     t(s.company||'Restaurant',W/2,first?15:13,true,'center');y+=5.5;
     if(s.address){doc.setFontSize(9);doc.splitTextToSize(s.address,150).forEach(function(l){t(l,W/2,9,false,'center');y+=4.2;});}
     var c=[s.phone?'Ph: '+s.phone:'',s.email||''].filter(Boolean).join('   ');if(c){t(c,W/2,9,false,'center');y+=4.2;}
@@ -659,8 +659,8 @@ function buildSummaryPdf(g,r,sno,sdate){
   if(s.seal||s.sign){
     need(52);
     var sy=y,SEAL=40,SW=66,SH=26;
-    if(s.seal){try{doc.addImage(s.seal,'PNG',m,sy,SEAL,SEAL);}catch(e){}}
-    if(s.sign){try{doc.addImage(s.sign,'PNG',W-m-SW,sy+(SEAL-SH),SW,SH);}catch(e){}}
+    if(s.seal){try{doc.addImage(s.seal,imgFmt(s.seal),m,sy,SEAL,SEAL);}catch(e){imgFail('The company seal',e);}}
+    if(s.sign){try{doc.addImage(s.sign,imgFmt(s.sign),W-m-SW,sy+(SEAL-SH),SW,SH);}catch(e){imgFail('The signature',e);}}
     y=sy+SEAL+4;t('Authorised Signatory',W-m,9.5,true,'right');
   }
   /* footer on every page */
@@ -813,6 +813,8 @@ function imgData(file,w,h,mode){
 }
 
 /* clean a seal / signature picture: background -> transparent, frame lines peeled off, cropped tight */
+function imgFmt(u){return /^data:image\/jpe?g/i.test(u||'')?'JPEG':'PNG';}
+function imgFail(what,e){try{console.error(what,e);}catch(x){}if(typeof toast==='function')toast(what+' could not be added to the PDF. Upload it again in Settings (PNG or JPG).',true);}
 function cleanImageEl(im,w,h){
   var k=Math.min(1,800/Math.max(im.width,im.height)),sw=Math.max(1,Math.round(im.width*k)),sh=Math.max(1,Math.round(im.height*k));
   var c=document.createElement('canvas');c.width=sw;c.height=sh;var x=c.getContext('2d');x.drawImage(im,0,0,sw,sh);
@@ -837,6 +839,11 @@ function cleanImageEl(im,w,h){
     if(colN(x0)>.7*H0){clrCol(x0);x0++;ch=true;}
     if(colN(x1)>.7*H0){clrCol(x1);x1--;ch=true;}
     if(!ch)break;
+  }
+  var vis=0;for(i=3;i<p.length;i+=4)if(p[i]>40)vis++;
+  if(vis<0.002*sw*sh){ /* cleaning would erase the whole picture: keep the original */
+    var o2=document.createElement('canvas');o2.width=w;o2.height=h;var x2=o2.getContext('2d');var k2=Math.min(w/im.width,h/im.height);
+    x2.drawImage(im,(w-im.width*k2)/2,(h-im.height*k2)/2,im.width*k2,im.height*k2);return o2.toDataURL('image/png');
   }
   x.putImageData(d,0,0);
   var bw=x1-x0+1,bh=y1-y0+1;
