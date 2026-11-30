@@ -472,6 +472,7 @@ async function detectServer(){
 /* ---------- GST maths ---------- */
 function isPaid(i){return i.paid!==false;}
 function guestShow(i){return i.guest&&!/^Inhouse Guest/.test(i.customer.name);}
+function roomsOf(invs){var seen=[];invs.forEach(function(i){if(i.guest&&i.room&&seen.indexOf(i.room)<0)seen.push(i.room);});return seen;}
 function guestLine(i){return i.guest?('Inhouse Hotel Guest'+(i.room?' – Room '+i.room:'')):'';}
 var PARCEL_RE=/\b(parcel|packing|packaging|package)\b/i;
 function inclOf(m){return (m.incl===true||m.incl===false)?m.incl:PARCEL_RE.test(m.name||'');}
@@ -598,7 +599,7 @@ function buildSummaryPdf(g,r,sno,sdate){
   g.invs.forEach(function(i){cgW=Math.max(cgW,wd(money(i.cgst),9));sgW=Math.max(sgW,wd(money(i.sgst),9));});
   var cgC=140-cgW/2,sgC=162-sgW/2;
   function head(){
-    t('#',m,9,true);t('Invoice No',m+9,9,true);t('Date',m+55,9,true);
+    t('#',m,9,true);t('Invoice No',m+9,9,true);if(anyG)t('Room',m+31,9,true);t('Date',m+55,9,true);
     t('Taxable',118,9,true,'right');t(cgL,cgC,8.5,true,'center');t(sgL,sgC,8.5,true,'center');t('Total',W-m,9,true,'right');
     y+=1.5;doc.setLineWidth(0.2);doc.line(m,y,W-m,y);y+=4.5;
   }
@@ -621,12 +622,14 @@ function buildSummaryPdf(g,r,sno,sdate){
   t('Customer: '+g.name,m,10,true);y+=5;
   if(g.gstin){t('Customer GSTIN: '+g.gstin,m,10,false);y+=5;}
   if(g.phone){t('Customer Phone: '+g.phone,m,10,false);y+=5;}
+  var rooms=roomsOf(g.invs),anyG=g.invs.some(function(i){return i.guest;});
+  if(anyG){t('Inhouse Hotel Guest'+(rooms.length?' – Room'+(rooms.length>1?'s':'')+': '+rooms.join(', then '):''),m,10,false);y+=5;}
   t('Period: '+per,m,10,false);y+=8;
   head();
   var T={taxable:0,cgst:0,sgst:0,total:0};
   g.invs.forEach(function(inv,i){
     need(24);
-    t(i+1,m,9,true);t(inv.no,m+9,9,true);t(dmy(inv.date),m+55,9,true);
+    t(i+1,m,9,true);t(inv.no,m+9,9,true);if(anyG&&inv.room)t(String(inv.room),m+31,9,false);t(dmy(inv.date),m+55,9,true);
     t(money(inv.taxable),118,9,true,'right');t(money(inv.cgst),140,9,true,'right');t(money(inv.sgst),162,9,true,'right');t(money(inv.total),W-m,9,true,'right');
     T.taxable+=inv.taxable;T.cgst+=inv.cgst;T.sgst+=inv.sgst;T.total+=inv.total;y+=4.8;
     ihead();
@@ -908,7 +911,8 @@ async function generate(print){
   var today=ymd(new Date()),dk=$('bDate').value||today;
   if(dk>today){toast('Bill date cannot be in the future.',true);$('bDate').focus();return;}
   var guest=$('bGuest').checked,room=$('bRoom').value.trim(),paid=$('bPay').value!=='unpaid';
-  var cust={name:$('cName').value.trim()||(guest?'Inhouse Guest'+(room?' – Room '+room:''):'Walk-in Customer'),phone:$('cPhone').value.trim(),gstin:$('cGstin').value.trim().toUpperCase()};
+  if(guest&&!$('cName').value.trim()){toast('Type the guest name, so bills stay together when the guest changes room.',true);$('cName').focus();return;}
+  var cust={name:$('cName').value.trim()||'Walk-in Customer',phone:$('cPhone').value.trim(),gstin:$('cGstin').value.trim().toUpperCase()};
   var inv,entry=null,fresh=!ch;
   if(ch){
     var reason=$('eReason').value.trim();
@@ -1013,7 +1017,7 @@ function renderInvoices(){
     if(!cx)btns+=' <button class="btn sm '+(isPaid(i)?'':'ok')+'" data-act="togglepaid" data-no="'+n+'">'+(isPaid(i)?'Mark unpaid':'✅ Mark paid')+'</button>';
     if(!cx)btns+=' <button class="btn sm" data-act="invedit" data-no="'+n+'">✏️ Edit</button> <button class="btn sm bad" data-act="invcancel" data-no="'+n+'">Cancel</button>';
     if(e&&!e.notified)btns+=' <button class="btn sm" data-act="notifyopen" data-no="'+n+'">🔔 Notify</button>';
-    return {cx:cx,r:['<span class="no">'+n+'</span>'+(cx?'<span class="badge bad">CANCELLED</span>':(i.edited?'<span class="badge warn">EDITED</span>':''))+(e&&!e.notified?'<span class="badge warn">not notified</span>':'')+(cx?'':(isPaid(i)?'<span class="badge ok">PAID</span>':'<span class="badge warn">UNPAID</span>')),dmyT(i.date),esc(i.customer.name)+(i.guest?'<br><small>🏨 '+esc(guestLine(i))+'</small>':'')+(i.customer.gstin?'<br><small>'+esc(i.customer.gstin)+'</small>':'')+note,'<span class="amt">₹'+money(i.taxable)+'</span>','<span class="amt">₹'+money(i.tax)+'</span>','<b class="amt">₹'+money(i.total)+'</b>',btns]};
+    return {cx:cx,r:['<span class="no">'+n+'</span>'+(cx?'<span class="badge bad">CANCELLED</span>':(i.edited?'<span class="badge warn">EDITED</span>':''))+(e&&!e.notified?'<span class="badge warn">not notified</span>':'')+(cx?'':(isPaid(i)?'<span class="badge ok">PAID</span>':'<span class="badge warn">UNPAID</span>')),dmyT(i.date),esc(i.customer.name)+(i.guest?'<br><small>🏨 '+esc(guestLine(i))+(cx?'':' <button class="btn sm" data-act="roomedit" data-no="'+n+'">change room</button>')+'</small>':'')+(i.customer.gstin?'<br><small>'+esc(i.customer.gstin)+'</small>':'')+note,'<span class="amt">₹'+money(i.taxable)+'</span>','<span class="amt">₹'+money(i.tax)+'</span>','<b class="amt">₹'+money(i.total)+'</b>',btns]};
   }),['','','','r','r','r','']);
 }
 function findInv(no){return S.invoices.filter(function(i){return i.no===no;})[0];}
@@ -1078,15 +1082,15 @@ function renderCustomers(){
   live().forEach(function(inv){
     if(!inRange(inv,r))return;
     var key=inv.customer.name.trim().toLowerCase()+'|'+(inv.customer.gstin||'');
-    var o=g[key]||(g[key]={key:key,name:inv.customer.name,gstin:inv.customer.gstin,phone:inv.customer.phone,invs:[],total:0,unpaid:0,guest:false});
-    o.invs.push(inv);o.total+=inv.total;if(!isPaid(inv))o.unpaid+=inv.total;if(inv.guest)o.guest=true;
+    var o=g[key]||(g[key]={key:key,name:inv.customer.name,gstin:inv.customer.gstin,phone:inv.customer.phone,invs:[],total:0,unpaid:0,guest:false,rooms:[]});
+    o.invs.push(inv);o.total+=inv.total;if(!isPaid(inv))o.unpaid+=inv.total;if(inv.guest){o.guest=true;if(inv.room&&o.rooms.indexOf(inv.room)<0)o.rooms.push(inv.room);}
   });
   custCache=Object.keys(g).map(function(k){return g[k];}).filter(function(c){return !q||c.name.toLowerCase().indexOf(q)>=0;}).sort(function(a,b){return b.total-a.total;});
   if(!custCache.length){$('cOut').innerHTML='<p class="muted">No invoices in this period.</p>';return;}
   $('cOut').innerHTML=custCache.map(function(c,i){
     var ex=findSummary(c,custRange);
-    return '<div class="cust"><div class="h"><div><b>'+esc(c.name)+'</b>'+(c.guest?' <span class="badge ok">🏨 Inhouse guest</span>':'')+(c.unpaid?' <span class="badge warn">Unpaid ₹'+money(c.unpaid)+'</span>':'')+(c.gstin?'<br><small>GSTIN '+esc(c.gstin)+'</small>':'')+'</div><div style="text-align:right"><b>₹'+money(c.total)+'</b><br><small>'+c.invs.length+' invoice(s)</small></div></div>'+
-      '<div class="scroll">'+tbl(['Invoice','Date','Total','Paid'],c.invs.map(function(v){return [esc(v.no),dmyT(v.date),'₹'+money(v.total),isPaid(v)?'✅':'⏳'];}),['','','r',''])+'</div>'+
+    return '<div class="cust"><div class="h"><div><b>'+esc(c.name)+'</b>'+(c.guest?' <span class="badge ok">🏨 Inhouse guest'+(c.rooms.length?' · Room '+c.rooms.map(esc).join(' → '):'')+'</span>':'')+(c.unpaid?' <span class="badge warn">Unpaid ₹'+money(c.unpaid)+'</span>':'')+(c.gstin?'<br><small>GSTIN '+esc(c.gstin)+'</small>':'')+'</div><div style="text-align:right"><b>₹'+money(c.total)+'</b><br><small>'+c.invs.length+' invoice(s)</small></div></div>'+
+      '<div class="scroll">'+tbl(c.guest?['Invoice','Date','Room','Total','Paid']:['Invoice','Date','Total','Paid'],c.invs.map(function(v){return (c.guest?[esc(v.no),dmyT(v.date),esc(v.room||''),'₹'+money(v.total),isPaid(v)?'✅':'⏳']:[esc(v.no),dmyT(v.date),'₹'+money(v.total),isPaid(v)?'✅':'⏳']);}),c.guest?['','','','r','']:['','','r',''])+'</div>'+
       '<details><summary>Items in these invoices</summary>'+c.invs.map(function(v){return '<p style="margin:4px 0"><b>'+esc(v.no)+'</b> · '+v.items.map(function(it){return esc(it.name)+' ×'+it.qty;}).join(', ')+'</p>';}).join('')+'</details>'+
       '<div class="btns"><button class="btn pri" data-act="custpdf" data-i="'+i+'">📄 Summary invoice (PDF)</button>'+(ex?'<span class="badge ok">'+esc(ex.no)+'</span>':'')+'</div></div>';
   }).join('');
@@ -1193,6 +1197,15 @@ var A={
     var e=S.bill.filter(function(b){return b.id===m.id;})[0];
     if(e)e.qty++;else S.bill.push({id:m.id,name:m.name,price:+m.price,gst:+m.gst||0,hsn:m.hsn||'',incl:inclOf(m),qty:1});
     renderBill();
+  },
+  roomedit:function(t){
+    var i=findInv(t.dataset.no);if(!i)return;
+    $('modalBox').innerHTML='<h2 style="margin-top:0">Room for '+esc(i.no)+'</h2><p class="muted" style="margin-top:0">Only this bill changes. Bills made later use the room you type on the Billing screen.</p><input id="rmNew" value="'+esc(i.room||'')+'" placeholder="Room no."><div class="btns"><button class="btn pri" data-act="roomsave" data-no="'+esc(i.no)+'">Save room</button><button class="btn" data-act="modalclose">Cancel</button></div>';
+    $('modal').className='show';$('rmNew').focus();
+  },
+  roomsave:function(t){
+    var i=findInv(t.dataset.no);if(!i)return;var v=$('rmNew').value.trim();
+    i.room=v;save('invoices',S.invoices);closeModal();renderInvoices();renderCustomers();toast(i.no+(v?' is now in Room '+v+'.':': room cleared.'));
   },
   togglepaid:function(t){
     var i=findInv(t.dataset.no);if(!i||i.status==='cancelled')return;
@@ -1370,7 +1383,7 @@ function init(){
   $('q').addEventListener('input',function(){S.q=this.value;renderMenu();});
   $('cName').addEventListener('change',function(){
     var n=this.value.trim().toLowerCase();
-    for(var i=S.invoices.length-1;i>=0;i--){var c=S.invoices[i].customer;if(c.name.toLowerCase()===n){$('cPhone').value=c.phone||'';$('cGstin').value=c.gstin||'';break;}}
+    for(var i=S.invoices.length-1;i>=0;i--){var c=S.invoices[i].customer;if(c.name.toLowerCase()===n){$('cPhone').value=c.phone||'';$('cGstin').value=c.gstin||'';var gi=S.invoices[i];if(gi.guest&&!S.chg){$('bGuest').checked=true;$('bRoom').style.display='';$('bRoom').value=gi.room||'';$('bPay').value='unpaid';}break;}}
   });
   ['iQ','iFrom','iTo','iPay'].forEach(function(id){$(id).addEventListener('input',renderInvoices);});
   ['rType','rDate','rFrom','rTo'].forEach(function(id){$(id).addEventListener('input',renderReport);});
