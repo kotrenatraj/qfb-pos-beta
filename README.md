@@ -40,3 +40,7 @@ are then saved there automatically. On phones and other browsers, files go to th
 Run `QFB_PASSWORD=... node server.js` and open the address in any browser. See [DEPLOY.md](DEPLOY.md).
 Opening `restaurant-billing.html` directly as a file still works as a single-device app.
 Tests: `node test/server.test.js` and (needs jsdom, jspdf, xlsx) `node test/e2e.test.js`.
+
+## Billing notes
+- **Parcel / packing charges are GST-inclusive.** Use the "Parcel charge ₹" box on the Billing screen, or tick "Price already includes GST" on a menu item (items named parcel/packing/package are ticked by default). The GST is taken out of the amount, never added on top.
+- **Paid / Unpaid** is set per bill (Invoices → Mark paid / Mark unpaid, filter "Show"). **Inhouse hotel guest** bills carry a room number and default to Unpaid.
