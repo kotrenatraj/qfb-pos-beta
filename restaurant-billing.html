@@ -274,7 +274,7 @@ a.btn{display:block;text-align:center;text-decoration:none;box-sizing:border-box
       <div class="two">
         <div><label>Logo (shown at the top of every invoice)</label><input id="logoFile" type="file" accept="image/*"><img id="logoPrev" class="prev" style="display:none"><button class="btn sm bad" data-act="rmlogo">Remove logo</button> <button class="btn sm" data-act="deflogo">Use QFB logo</button></div>
         <div><label>Company seal (image)</label><input id="sealFile" type="file" accept="image/*"><img id="sealPrev" class="prev" style="display:none"><button class="btn sm bad" data-act="rmseal">Remove seal</button></div>
-        <div><label>Authorised signature (image)</label><input id="signFile" type="file" accept="image/*"><img id="signPrev" class="prev" style="display:none"><button class="btn sm bad" data-act="rmsign">Remove signature</button></div>
+        <div><label>Authorized signature (image)</label><input id="signFile" type="file" accept="image/*"><img id="signPrev" class="prev" style="display:none"><button class="btn sm bad" data-act="rmsign">Remove signature</button></div>
       </div>
 
       <h3>Invoice folder</h3>
@@ -656,12 +656,12 @@ function buildSummaryPdf(g,r,sno,sdate){
   t('Amount payable: Rs. '+money(T.total),m,12,true);y+=6;
   doc.setFontSize(9);doc.splitTextToSize('Total Amount:- Rupees '+inWords(T.total)+' Only',W-2*m).forEach(function(l){t(l,m,9,true);y+=4.4;});
   y+=6;
-  if(s.seal||s.sign){
-    need(52);
-    var sy=y,SEAL=40,SW=66,SH=26;
+  {
+    need(s.seal||s.sign?52:30);
+    var sy=y,SEAL=(s.seal||s.sign)?40:22,SW=66,SH=26;
     if(s.seal){try{doc.addImage(s.seal,imgFmt(s.seal),m,sy,SEAL,SEAL);}catch(e){imgFail('The company seal',e);}}
     if(s.sign){try{doc.addImage(s.sign,imgFmt(s.sign),W-m-SW,sy+(SEAL-SH),SW,SH);}catch(e){imgFail('The signature',e);}}
-    y=sy+SEAL+4;t('Authorised Signatory',W-m,9.5,true,'right');
+    y=sy+SEAL+4;t('Authorized Signatory',W-m,9.5,true,'right');
   }
   /* footer on every page */
   var n=doc.getNumberOfPages();
