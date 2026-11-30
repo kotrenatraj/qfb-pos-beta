@@ -164,6 +164,7 @@ a.btn{display:block;text-align:center;text-decoration:none;box-sizing:border-box
       <input id="cName" list="custList" placeholder="Customer / Company name (optional)" autocomplete="off">
       <datalist id="custList"></datalist>
       <div class="two"><input id="cPhone" placeholder="Customer phone" autocomplete="off"><input id="cGstin" placeholder="Customer GSTIN (optional)"></div>
+      <textarea id="cAddr" rows="2" placeholder="Customer address (company bills: street, city, state, PIN)" autocomplete="off" style="margin-top:6px"></textarea>
       <div class="two" style="align-items:center"><label style="display:flex;gap:8px;align-items:center;font-weight:normal;margin:0"><input type="checkbox" id="bGuest" data-act="guesttoggle" style="width:auto"> 🏨 Inhouse hotel guest</label><input id="bRoom" placeholder="Room no." style="display:none" autocomplete="off"></div>
       <div class="two" style="align-items:center"><label for="bPay" style="margin:0">Payment</label><select id="bPay"><option value="paid">✅ Paid</option><option value="unpaid">⏳ Unpaid</option></select></div>
       <div id="billLines"></div>
@@ -538,6 +539,7 @@ function layoutInvoice(doc,inv,W){
   if(guestShow(inv))text(guestLine(inv),fs,false);
   if(inv.customer.phone)text('Customer Phone: '+inv.customer.phone,fs,false);
   if(inv.customer.gstin)text('Customer GSTIN: '+inv.customer.gstin,fs,false);
+  if(inv.customer.addr)text('Address: '+inv.customer.addr,fs,false);
   rule();
   var sx=m+(W<65?3.5:(W<100?4:5)),qx=sx+(W<65?6:(W<100?7:9)),ix=qx+1.8,ax=W-m,rx=W>=75?ax-(W<100?19:30):0,iw=(rx?rx-ix-(W<100?15:11):ax-ix-(W<100?13:16))-(W>=100?7:0);
   doc.setFont('helvetica','bold');doc.setFontSize(fs);y+=lh(fs);
@@ -562,15 +564,10 @@ function layoutInvoice(doc,inv,W){
   });
   if(inv.roundoff)row('Round off',(inv.roundoff>0?'+':'')+inv.roundoff.toFixed(2),fs,false);
   rule();row('GRAND TOTAL','Rs. '+money(inv.total),fs+3,true);rule();
-  text('Rupees '+inWords(inv.total)+' Only',fs-1,false);
+  text('Total Amount:- Rupees '+inWords(inv.total)+' Only',fs-1,true);
   y+=2;
   var bs=W<100?16:26,sy=y;
-  if(s.seal){try{doc.addImage(s.seal,'PNG',m,sy,bs,bs);}catch(e){}}
-  if(s.sign){try{var sw=bs*1.6,sh=bs*0.64;doc.addImage(s.sign,'PNG',W-m-sw,sy+(bs-sh),sw,sh);}catch(e){}}
-  if(s.seal||s.sign){
-    y=sy+bs+1;doc.setFont('helvetica','normal');doc.setFontSize(fs-1);y+=lh(fs-1);
-    doc.text('Authorised Signatory',W-m,y,{align:'right'});
-  }
+  if(s.seal){try{doc.addImage(s.seal,'PNG',m,sy,bs,bs);y=sy+bs+1;}catch(e){}}
   y+=1;text('Thank you! Visit again.',fs,false,'c');
   text('This is a computer generated invoice.',fs-2,false,'c');
   return y+m;
@@ -621,6 +618,7 @@ function buildSummaryPdf(g,r,sno,sdate){
   if(sno){t('Summary Invoice No: '+sno,m,10,true);t('Date: '+dmy(sdate||new Date()),W-m,10,false,'right');y+=6;}
   t('Customer: '+g.name,m,10,true);y+=5;
   if(g.gstin){t('Customer GSTIN: '+g.gstin,m,10,false);y+=5;}
+  if(g.addr){doc.setFont('helvetica','normal');doc.setFontSize(10);doc.splitTextToSize('Address: '+g.addr,W-2*m).forEach(function(l){t(l,m,10,false);y+=4.6;});}
   if(g.phone){t('Customer Phone: '+g.phone,m,10,false);y+=5;}
   var rooms=roomsOf(g.invs),anyG=g.invs.some(function(i){return i.guest;});
   if(anyG){t('Inhouse Hotel Guest'+(rooms.length?' – Room'+(rooms.length>1?'s':'')+': '+rooms.join(', then '):''),m,10,false);y+=5;}
@@ -656,14 +654,14 @@ function buildSummaryPdf(g,r,sno,sdate){
   }
   need(16);
   t('Amount payable: Rs. '+money(T.total),m,12,true);y+=6;
-  doc.setFontSize(9);doc.splitTextToSize('Rupees '+inWords(T.total)+' Only',W-2*m).forEach(function(l){t(l,m,9,false);y+=4.2;});
+  doc.setFontSize(9);doc.splitTextToSize('Total Amount:- Rupees '+inWords(T.total)+' Only',W-2*m).forEach(function(l){t(l,m,9,true);y+=4.4;});
   y+=6;
   if(s.seal||s.sign){
-    need(34);
-    var sy=y;
-    if(s.seal){try{doc.addImage(s.seal,'PNG',m,sy,28,28);}catch(e){}}
-    if(s.sign){try{doc.addImage(s.sign,'PNG',W-m-45,sy+8,45,18);}catch(e){}}
-    y=sy+31;t('Authorised Signatory',W-m,9,false,'right');
+    need(52);
+    var sy=y,SEAL=40,SW=66,SH=26;
+    if(s.seal){try{doc.addImage(s.seal,'PNG',m,sy,SEAL,SEAL);}catch(e){}}
+    if(s.sign){try{doc.addImage(s.sign,'PNG',W-m-SW,sy+(SEAL-SH),SW,SH);}catch(e){}}
+    y=sy+SEAL+4;t('Authorised Signatory',W-m,9.5,true,'right');
   }
   /* footer on every page */
   var n=doc.getNumberOfPages();
@@ -679,7 +677,7 @@ function buildSummaryPdf(g,r,sno,sdate){
 /* ---------- Excel ---------- */
 function buildMasterBlob(){
   var wb=XLSX.utils.book_new();
-  var A=[['Invoice No','Invoice Date','Customer Name','Customer GSTIN','Customer Phone','Place of Supply','Taxable Value','CGST','SGST','Total GST','Round Off','Invoice Value','Status','Original Value (cancelled)','Revised','Cancel Reason','Payment Status','Paid On','Inhouse Guest','Room']];
+  var A=[['Invoice No','Invoice Date','Customer Name','Customer GSTIN','Customer Phone','Place of Supply','Taxable Value','CGST','SGST','Total GST','Round Off','Invoice Value','Status','Original Value (cancelled)','Revised','Cancel Reason','Payment Status','Paid On','Inhouse Guest','Room','Customer Address']];
   var B=[['Invoice No','Invoice Date','Customer GSTIN','GST Rate %','Taxable Value','CGST','SGST','IGST','Cess']];
   var C=[['Invoice No','Invoice Date','Item','HSN/SAC','Qty','Rate','GST %','Taxable Value','GST Amount','Line Amount']];
   var E=[['Summary Invoice No','Date Issued','Customer','Customer GSTIN','From','To','Invoices','Total Value','Status']];
@@ -687,7 +685,7 @@ function buildMasterBlob(){
   var D=[['Invoice No','When','Action','Reason','Old Value','New Value','Owner Notified']];
   S.invoices.forEach(function(v){
     var co=v.co||{},cx=v.status==='cancelled';
-    A.push([v.no,dmy(v.date),v.customer.name,v.customer.gstin||'',v.customer.phone||'',co.state||'',cx?0:v.taxable,cx?0:v.cgst,cx?0:v.sgst,cx?0:v.tax,cx?0:v.roundoff,cx?0:v.total,cx?'Cancelled':'Active',cx?v.total:'',v.edited?'Yes':'',cx?(v.cancelReason||''):'',cx?'':(isPaid(v)?'Paid':'Unpaid'),(!cx&&isPaid(v)&&v.paidOn)?dmyT(v.paidOn):'',v.guest?'Yes':'',v.guest?(v.room||''):'']);
+    A.push([v.no,dmy(v.date),v.customer.name,v.customer.gstin||'',v.customer.phone||'',co.state||'',cx?0:v.taxable,cx?0:v.cgst,cx?0:v.sgst,cx?0:v.tax,cx?0:v.roundoff,cx?0:v.total,cx?'Cancelled':'Active',cx?v.total:'',v.edited?'Yes':'',cx?(v.cancelReason||''):'',cx?'':(isPaid(v)?'Paid':'Unpaid'),(!cx&&isPaid(v)&&v.paidOn)?dmyT(v.paidOn):'',v.guest?'Yes':'',v.guest?(v.room||''):'',(v.customer.addr||'')]);
     if(!cx){
       v.rates.forEach(function(r){B.push([v.no,dmy(v.date),v.customer.gstin||'',r.rate,r.taxable,r.cgst,r.sgst,0,0]);});
       v.items.forEach(function(it){C.push([v.no,dmy(v.date),it.name,it.hsn||'',it.qty,it.price,it.gst,it.taxable,it.tax,it.amount]);});
@@ -774,7 +772,7 @@ function receiptHtml(inv){
   if(co.fssai)h+='<div class="c">FSSAI: '+esc(co.fssai)+'</div>';
   if(co.state)h+='<div class="c">State: '+esc(co.state)+'</div>';
   h+='<hr><div class="c b">TAX INVOICE</div>'+(inv.status==='cancelled'?'<div class="c b big">*** CANCELLED ***</div>':'')+'<hr>';
-  h+='<div><b>Invoice:</b> '+esc(inv.no)+'</div><div><b>Date:</b> '+dmyT(inv.date)+'</div><div><b>Customer:</b> '+esc(inv.customer.name)+'</div>'+(guestShow(inv)?'<div><b>'+esc(guestLine(inv))+'</b></div>':'');
+  h+='<div><b>Invoice:</b> '+esc(inv.no)+'</div><div><b>Date:</b> '+dmyT(inv.date)+'</div><div><b>Customer:</b> '+esc(inv.customer.name)+'</div>'+(guestShow(inv)?'<div><b>'+esc(guestLine(inv))+'</b></div>':'')+(inv.customer.addr?'<div><b>Address:</b> '+esc(inv.customer.addr)+'</div>':'');
   if(inv.customer.phone)h+='<div><b>Customer Phone:</b> '+esc(inv.customer.phone)+'</div>';
   if(inv.customer.gstin)h+='<div><b>GSTIN:</b> '+esc(inv.customer.gstin)+'</div>';
   h+='<hr><table><tr><th class="r" style="width:7%">#</th><th class="r" style="width:11%">Qty</th><th style="padding-left:4px">Item</th><th class="r">Price</th><th class="r">Amt</th></tr>';
@@ -784,8 +782,8 @@ function receiptHtml(inv){
   inv.rates.forEach(function(r){if(r.rate>0)h+='<tr><td>CGST @'+(r.rate/2)+'%</td><td class="r">'+money(r.cgst)+'</td></tr><tr><td>SGST @'+(r.rate/2)+'%</td><td class="r">'+money(r.sgst)+'</td></tr>';});
   if(inv.roundoff)h+='<tr><td>Round off</td><td class="r">'+(inv.roundoff>0?'+':'')+inv.roundoff.toFixed(2)+'</td></tr>';
   h+='</table><hr><table><tr class="b big"><td>TOTAL</td><td class="r">&#8377; '+money(inv.total)+'</td></tr></table><hr>';
-  h+='<div>Rupees '+esc(inWords(inv.total))+' Only</div>';
-  if(s.seal||s.sign){h+='<div class="sg"><div>'+(s.seal?'<img src="'+s.seal+'">':'')+'</div><div class="r">'+(s.sign?'<img src="'+s.sign+'"><br>':'')+'Authorised Signatory</div></div>';}
+  h+='<div><b>Total Amount:- Rupees '+esc(inWords(inv.total))+' Only</b></div>';
+  if(s.seal){h+='<div class="sg"><div><img src="'+s.seal+'"></div></div>';}
   h+='<hr><div class="c">Thank you! Visit again.</div></body></html>';
   return h;
 }
@@ -903,7 +901,7 @@ function renderCustList(){
 function live(){return S.invoices.filter(function(i){return i.status!=='cancelled';});}
 function dateIso(key){var p=key.split('-'),n=new Date();return new Date(+p[0],+p[1]-1,+p[2],n.getHours(),n.getMinutes(),n.getSeconds()).toISOString();}
 function resetBillForm(){
-  S.bill=[];S.chg=null;$('cName').value='';$('cPhone').value='';$('cGstin').value='';$('bGuest').checked=false;$('bRoom').value='';$('bRoom').style.display='none';$('bPay').value='paid';$('eReason').value='';$('bDate').value=ymd(new Date());
+  S.bill=[];S.chg=null;$('cName').value='';$('cPhone').value='';$('cGstin').value='';$('cAddr').value='';$('bGuest').checked=false;$('bRoom').value='';$('bRoom').style.display='none';$('bPay').value='paid';$('eReason').value='';$('bDate').value=ymd(new Date());
 }
 async function generate(print){
   if(!S.bill.length){toast('Add items to the bill first.',true);return;}
@@ -912,7 +910,7 @@ async function generate(print){
   if(dk>today){toast('Bill date cannot be in the future.',true);$('bDate').focus();return;}
   var guest=$('bGuest').checked,room=$('bRoom').value.trim(),paid=$('bPay').value!=='unpaid';
   if(guest&&!$('cName').value.trim()){toast('Type the guest name, so bills stay together when the guest changes room.',true);$('cName').focus();return;}
-  var cust={name:$('cName').value.trim()||'Walk-in Customer',phone:$('cPhone').value.trim(),gstin:$('cGstin').value.trim().toUpperCase()};
+  var cust={name:$('cName').value.trim()||'Walk-in Customer',phone:$('cPhone').value.trim(),gstin:$('cGstin').value.trim().toUpperCase(),addr:$('cAddr').value.replace(/\s*\n\s*/g,', ').trim()};
   var inv,entry=null,fresh=!ch;
   if(ch){
     var reason=$('eReason').value.trim();
@@ -1082,7 +1080,8 @@ function renderCustomers(){
   live().forEach(function(inv){
     if(!inRange(inv,r))return;
     var key=inv.customer.name.trim().toLowerCase()+'|'+(inv.customer.gstin||'');
-    var o=g[key]||(g[key]={key:key,name:inv.customer.name,gstin:inv.customer.gstin,phone:inv.customer.phone,invs:[],total:0,unpaid:0,guest:false,rooms:[]});
+    var o=g[key]||(g[key]={key:key,name:inv.customer.name,gstin:inv.customer.gstin,phone:inv.customer.phone,addr:inv.customer.addr||'',invs:[],total:0,unpaid:0,guest:false,rooms:[]});
+    if(inv.customer.addr)o.addr=inv.customer.addr;
     o.invs.push(inv);o.total+=inv.total;if(!isPaid(inv))o.unpaid+=inv.total;if(inv.guest){o.guest=true;if(inv.room&&o.rooms.indexOf(inv.room)<0)o.rooms.push(inv.room);}
   });
   custCache=Object.keys(g).map(function(k){return g[k];}).filter(function(c){return !q||c.name.toLowerCase().indexOf(q)>=0;}).sort(function(a,b){return b.total-a.total;});
@@ -1245,7 +1244,7 @@ var A={
     var inv=findInv(t.dataset.no);if(!inv||inv.status==='cancelled')return;
     S.chg={no:inv.no,inclusive:!!inv.inclusive};
     S.bill=inv.items.map(function(it,i){var m=S.menu.filter(function(x){return x.name===it.name;})[0];return {id:m?m.id:(it.name==='Parcel / Packing Charge'?'parcel':'old'+i),name:it.name,price:+it.price,gst:+it.gst||0,hsn:it.hsn||'',incl:!!it.incl,qty:it.qty};});
-    $('cName').value=inv.customer.name==='Walk-in Customer'?'':inv.customer.name;$('cPhone').value=inv.customer.phone||'';$('cGstin').value=inv.customer.gstin||'';
+    $('cName').value=inv.customer.name==='Walk-in Customer'?'':inv.customer.name;$('cPhone').value=inv.customer.phone||'';$('cGstin').value=inv.customer.gstin||'';$('cAddr').value=inv.customer.addr||'';
     $('bGuest').checked=!!inv.guest;$('bRoom').value=inv.room||'';$('bRoom').style.display=inv.guest?'':'none';$('bPay').value=isPaid(inv)?'paid':'unpaid';
     $('bDate').value=ymd(inv.date);$('paper').value=inv.paper||S.settings.paper;$('eReason').value='';
     A.tab(document.querySelector('#nav button[data-v=billing]'));renderBill();$('eReason').focus();
@@ -1383,14 +1382,14 @@ function init(){
   $('q').addEventListener('input',function(){S.q=this.value;renderMenu();});
   $('cName').addEventListener('change',function(){
     var n=this.value.trim().toLowerCase();
-    for(var i=S.invoices.length-1;i>=0;i--){var c=S.invoices[i].customer;if(c.name.toLowerCase()===n){$('cPhone').value=c.phone||'';$('cGstin').value=c.gstin||'';var gi=S.invoices[i];if(gi.guest&&!S.chg){$('bGuest').checked=true;$('bRoom').style.display='';$('bRoom').value=gi.room||'';$('bPay').value='unpaid';}break;}}
+    for(var i=S.invoices.length-1;i>=0;i--){var c=S.invoices[i].customer;if(c.name.toLowerCase()===n){$('cPhone').value=c.phone||'';$('cGstin').value=c.gstin||'';$('cAddr').value=c.addr||'';var gi=S.invoices[i];if(gi.guest&&!S.chg){$('bGuest').checked=true;$('bRoom').style.display='';$('bRoom').value=gi.room||'';$('bPay').value='unpaid';}break;}}
   });
   ['iQ','iFrom','iTo','iPay'].forEach(function(id){$(id).addEventListener('input',renderInvoices);});
   ['rType','rDate','rFrom','rTo'].forEach(function(id){$(id).addEventListener('input',renderReport);});
   ['cFrom','cTo','cQ'].forEach(function(id){$(id).addEventListener('input',renderCustomers);});
   $('logoFile').addEventListener('change',async function(){if(this.files[0]){try{S.settings.logo=await imgData(this.files[0],300,300,'contain');save('settings',S.settings);fillSettings();}catch(e){toast('Could not read image.',true);}}});
-  $('sealFile').addEventListener('change',async function(){if(this.files[0]){try{S.settings.seal=await imgData(this.files[0],240,240,'clean');save('settings',S.settings);fillSettings();}catch(e){toast('Could not read image.',true);}}});
-  $('signFile').addEventListener('change',async function(){if(this.files[0]){try{S.settings.sign=await imgData(this.files[0],300,120,'clean');save('settings',S.settings);fillSettings();}catch(e){toast('Could not read image.',true);}}});
+  $('sealFile').addEventListener('change',async function(){if(this.files[0]){try{S.settings.seal=await imgData(this.files[0],480,480,'clean');save('settings',S.settings);fillSettings();}catch(e){toast('Could not read image.',true);}}});
+  $('signFile').addEventListener('change',async function(){if(this.files[0]){try{S.settings.sign=await imgData(this.files[0],600,240,'clean');save('settings',S.settings);fillSettings();}catch(e){toast('Could not read image.',true);}}});
   $('mImg').addEventListener('change',async function(){if(this.files[0]){try{S.mImg=await imgData(this.files[0],240,180,'cover');setPrev('mPrev',S.mImg);}catch(e){toast('Could not read image.',true);}}});
   $('mName').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();if($('mPrice').value==='')$('mPrice').focus();else A.saveitem();}});
   $('mPrice').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();A.saveitem();}});
